@@ -3720,15 +3720,55 @@ ${text.slice(0, 8000)}`;
 
 
 
-      if (id) await window.supabaseClient.from('recurring_rules').update(rule).eq('id', id);
+      try {
+        let saveResult;
 
-      else await window.supabaseClient.from('recurring_rules').insert([rule]);
+        if (id) {
+          saveResult = await window.supabaseClient
+            .from('recurring_rules')
+            .update(rule)
+            .eq('id', id);
+        } else {
+          saveResult = await window.supabaseClient
+            .from('recurring_rules')
+            .insert([rule]);
+        }
 
+        if (saveResult?.error) {
+          console.error('Erro ao salvar recorrência:', saveResult.error);
+          alert(
+            'Não foi possível cadastrar a recorrência. O banco de dados recusou o registro. ' +
+            'Detalhe: ' + (saveResult.error.message || 'Erro não identificado')
+          );
+          return;
+        }
 
+        await fetchCloudData();
 
-      await fetchCloudData();
+        const savedRuleExists = id
+          ? recurringRules.some(item => String(item.id) === String(id))
+          : recurringRules.some(item =>
+              item.user_id === currentUser.id &&
+              item.type === type &&
+              item.description === description &&
+              Number(item.amount) === amount &&
+              item.frequency === frequency &&
+              item.category === category
+            );
 
-      closeRecurringModal();
+        if (!savedRuleExists) {
+          alert(
+            'O Supabase não confirmou a presença desta recorrência na lista. ' +
+            'Verifique a tabela recurring_rules e as restrições do campo frequency.'
+          );
+          return;
+        }
+
+        closeRecurringModal();
+      } catch (err) {
+        console.error('Falha inesperada ao salvar recorrência:', err);
+        alert('Erro ao salvar a recorrência: ' + (err?.message || 'Erro não identificado'));
+      }
 
     }
 
