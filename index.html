@@ -520,7 +520,7 @@
 
             <div class="flex items-center justify-between">
 
-              <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Saldo do Período</span>
+              <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Saldo do Mês</span>
 
               <div id="iconBalanceBg" class="w-8 h-8 rounded-xl bg-brand-50 dark:bg-emerald-950/60 flex items-center justify-center text-brand-600 dark:text-emerald-400">
 
@@ -669,6 +669,18 @@
         </div>
 
 
+
+        <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h4 class="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100">Resultado líquido por mês</h4>
+              <p class="text-[10px] text-slate-400 mt-0.5">Receitas menos despesas — valores positivos e negativos</p>
+            </div>
+          </div>
+          <div class="h-52 sm:h-64 relative">
+            <canvas id="chartMonthlyBalance"></canvas>
+          </div>
+        </div>
 
         <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col">
 
@@ -1348,6 +1360,8 @@
 
                 <option value="monthly">Mensal</option>
 
+                <option value="quarterly">Trimestral</option>
+
                 <option value="weekly">Semanal</option>
 
                 <option value="biweekly">Quinzenal</option>
@@ -1588,7 +1602,7 @@
 
       income: ['Vendas', 'Freelance', 'Doação', 'Bonificação / Extra', 'Salário', 'Serviços / Manutenção', 'Investimentos', 'Outros'],
 
-      expense: ['Cartão de Crédito', 'Gasto Imprevisto / Esporádico', 'Moradia / Aluguel', 'Supermercado', 'Transporte / Combustível', 'Saúde', 'Educação', 'Lazer', 'Assinaturas', 'Outros']
+      expense: ['Cartão de Crédito', 'Imposto', 'Contador', 'Gasto Imprevisto / Esporádico', 'Moradia / Aluguel', 'Supermercado', 'Transporte / Combustível', 'Saúde', 'Educação', 'Lazer', 'Assinaturas', 'Outros']
 
     };
 
@@ -1611,6 +1625,8 @@
 
 
     let chartHistory = null;
+
+    let chartMonthlyBalance = null;
 
     let chartCategory = null;
 
@@ -2308,6 +2324,14 @@
 
       if (rule.frequency === 'weekly') return getWeekdayDatesInMonth(year, month, parseInt(rule.weekday));
 
+      // Trimestral segue os trimestres do calendário: janeiro, abril, julho e outubro.
+      if (rule.frequency === 'quarterly') {
+        if (![1, 4, 7, 10].includes(month)) return [];
+        const lastDay = new Date(year, month, 0).getDate();
+        const day = Math.min(parseInt(rule.due_day, 10) || 5, lastDay);
+        return [`${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`];
+      }
+
       if (rule.frequency === 'biweekly') {
 
         const d1 = String(rule.due_day || 5).padStart(2, '0');
@@ -2384,14 +2408,16 @@
 
     function renderKPIs() {
 
-      // Os indicadores respeitam o período de referência selecionado.
-      // Quando um mês está selecionado, somente t.date desse mês entra nos cálculos;
-      // created_at continua sendo apenas a data/hora de inserção do registro.
+      // Saldo estritamente mensal: o resultado de um mês não é transportado
+      // para o mês seguinte. A data de referência (t.date) define a competência.
       const monthTx = currentPeriod
         ? transactions.filter(t => t.date && t.date.startsWith(currentPeriod))
         : transactions;
 
-      const generalBalance = monthTx.reduce((acc, t) => acc + (t.type === 'income' ? Number(t.amount) : -Number(t.amount)), 0);
+      const generalBalance = monthTx.reduce(
+        (acc, t) => acc + (t.type === 'income' ? Number(t.amount) : -Number(t.amount)),
+        0
+      );
 
       document.getElementById('cardTotalBalance').textContent = formatCurrency(generalBalance);
 
@@ -3407,6 +3433,55 @@ ${text.slice(0, 8000)}`;
 
 
 
+      // Resultado líquido de cada mês: positivo quando receitas superam despesas
+      // e negativo quando despesas superam receitas. Não há transporte de saldo.
+      const ctxB = document.getElementById('chartMonthlyBalance').getContext('2d');
+      const monthlyNet = dataInc.map((income, index) => income - dataExp[index]);
+
+      if (chartMonthlyBalance) chartMonthlyBalance.destroy();
+
+      chartMonthlyBalance = new Chart(ctxB, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            label: 'Resultado do mês',
+            data: monthlyNet,
+            backgroundColor: monthlyNet.map(value => value >= 0 ? '#10b981' : '#f43f5e'),
+            borderRadius: 5,
+            borderSkipped: false
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: context => ` ${formatCurrency(context.parsed.y)}`
+              }
+            }
+          },
+          scales: {
+            y: {
+              grid: { color: gridColor },
+              ticks: {
+                color: textColor,
+                font: { size: 9 },
+                callback: value => formatCurrency(value)
+              }
+            },
+            x: {
+              grid: { display: false },
+              ticks: { color: textColor, font: { size: 9 } }
+            }
+          }
+        }
+      });
+
+
+
       const ctxC = document.getElementById('chartCategory').getContext('2d');
 
       const activeExpenses = currentPeriod ? transactions.filter(t => t.type === 'expense' && t.date.startsWith(currentPeriod)) : transactions.filter(t => t.type === 'expense');
@@ -4227,7 +4302,7 @@ ${text.slice(0, 8000)}`;
 
     function translateFreq(f) {
 
-      const map = { weekly: 'Semanal', biweekly: 'Quinzenal', monthly: 'Mensal', annual: 'Anual' };
+      const map = { weekly: 'Semanal', biweekly: 'Quinzenal', monthly: 'Mensal', quarterly: 'Trimestral', annual: 'Anual' };
 
       return map[f] || f;
 
